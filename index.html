@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>調和最佳化 Blending Optimizer｜示意模型</title>
+<style>
+:root{--bg:#171008;--panel:#241708;--panel2:#2e1d0a;--ink:#f7ead2;--muted:#cbb58d;--amber:#f0a832;--amber2:#ffcf6e;--red:#b91c1c;--line:#57401f;--good:#7fc96b;--bad:#ff7b6b}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:radial-gradient(1000px 500px at 80% -10%,#4a2c0d,transparent),var(--bg);color:var(--ink);line-height:1.55}
+.age-banner{position:sticky;top:0;z-index:20;background:var(--red);color:#fff;text-align:center;font-weight:800;letter-spacing:.06em;padding:.65rem .8rem;font-size:clamp(1rem,3.4vw,1.35rem);box-shadow:0 4px 18px rgba(0,0,0,.45)}
+header,main,footer{max-width:1120px;margin:auto;padding:1rem}
+h1{margin:.4rem 0 .2rem;font-size:clamp(1.7rem,5vw,2.7rem)}h1 .en{color:var(--amber2);font-size:.55em;display:block;letter-spacing:.04em}
+.sub{color:var(--muted);max-width:72ch}.badge{display:inline-block;border:1px solid var(--amber);color:var(--amber2);border-radius:999px;padding:.08rem .6rem;font-size:.85rem;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr;gap:1rem}@media(min-width:880px){.grid{grid-template-columns:1fr 1.15fr}}
+.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+h2{margin:.1rem 0 .7rem;font-size:1.15rem;color:var(--amber2)}
+label{display:block;margin:.65rem 0 .2rem;font-weight:650}label output{float:right;color:var(--amber2);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--amber)}input[type=number],select{background:#140d05;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.35rem .5rem;width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.btns{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}
+button{background:#3a240c;color:var(--ink);border:1px solid var(--amber);border-radius:999px;padding:.45rem .95rem;cursor:pointer;font-weight:700}button:hover,button.on{background:var(--amber);color:#241503}
+canvas{width:100%;height:auto;background:#140d05;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:.42rem .35rem;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}
+.bar{height:10px;background:#140d05;border-radius:99px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--amber2))}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem}.stat{background:#140d05;border:1px solid var(--line);border-radius:12px;padding:.6rem}.stat b{display:block;font-size:1.25rem;color:var(--amber2)}.stat span{color:var(--muted);font-size:.85rem}
+#status{font-weight:800}.ok{color:var(--good)}.err{color:var(--bad)}details{margin-top:.8rem}summary{cursor:pointer;color:var(--amber2);font-weight:700}
+footer{color:var(--muted);font-size:.9rem;border-top:1px solid var(--line)}code{color:var(--amber2)}
+</style>
+</head>
+<body>
+<div class="age-banner" role="alert">⚠ 未滿十八歲禁止飲酒 ⚠<br><small>酒後不開車，安全有保障</small></div>
+<header>
+<span class="badge">示意模型 · 教育用途</span>
+<h1>調和最佳化<span class="en">Blending Optimizer</span></h1>
+<p class="sub">以真正的兩階段單形法（two-phase simplex）解線性規劃：在風味容忍帶、庫存與預算約束下找最低成本配方；或切換最小平方法，找最接近目標風味輪廓的配方。所有數字皆為示意模型，非任何酒廠的真實配方或成本。</p>
+</header>
+<main class="grid">
+<section class="card" aria-label="控制面板">
+<h2>🎯 目標風味輪廓（0–10）</h2>
+<div id="targets"></div>
+<div class="row">
+<div><label for="volume">批次量（公升）<output id="volumeOut"></output></label><input id="volume" type="range" min="100" max="5000" step="50" value="1000"></div>
+<div><label for="tol">風味容忍帶 ±<output id="tolOut"></output></label><input id="tol" type="range" min="0.1" max="3" step="0.1" value="1"></div>
+<div><label for="budget">預算上限（元）<output id="budgetOut"></output></label><input id="budget" type="range" min="300000" max="4000000" step="50000" value="1500000"></div>
+<div><label for="penalty">最小平方成本懲罰 λ<output id="penaltyOut"></output></label><input id="penalty" type="range" min="0" max="2" step="0.05" value="0.25"></div>
+</div>
+<div class="btns" role="group" aria-label="求解模式">
+<button id="modeLP" class="on">線性規劃（單形法）</button>
+<button id="modeLS">最小平方法</button>
+</div>
+<div class="btns">
+<button data-preset="peat">泥煤煙燻型</button>
+<button data-preset="fruit">果香雪莉型</button>
+<button data-preset="light">輕盈花香型</button>
+<button data-preset="balanced">均衡型</button>
+</div>
+<details><summary>原酒庫存與成本（可編輯）</summary><div id="inventory"></div></details>
+<details><summary>數學模型說明</summary>
+<p>LP：min Σc<sub>i</sub>x<sub>i</sub>，s.t. Σx<sub>i</sub>=V、(t<sub>k</sub>−δ)V ≤ Σ p<sub>ki</sub>x<sub>i</sub> ≤ (t<sub>k</sub>+δ)V、0≤x<sub>i</sub>≤庫存<sub>i</sub>、Σc<sub>i</sub>x<sub>i</sub>≤預算。以兩階段修正式單形法（Bland 規則防循環）求解，含不可行／無界偵測。</p>
+<p>最小平方：min Σ<sub>k</sub>(Σ<sub>i</sub>p<sub>ki</sub>f<sub>i</sub>−t<sub>k</sub>)² + λ·平均成本/1000，s.t. Σf=1、0≤f<sub>i</sub>≤庫存<sub>i</sub>/V，以投影梯度法＋封頂單形投影（二分搜尋 τ）求解。</p>
+</details>
+</section>
+<section>
+<div class="card">
+<h2>📊 求解結果 <span id="status"></span></h2>
+<div class="stats" id="stats"></div>
+<canvas id="radar" width="640" height="420" aria-label="風味雷達圖"></canvas>
+<p class="sub" id="note"></p>
+</div>
+<div class="card" style="margin-top:1rem">
+<h2>🛢️ 配方明細</h2>
+<div style="overflow-x:auto"><table><thead><tr><th>原酒（示意）</th><th>公升</th><th>占比</th><th></th><th>成本</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為示意模型，僅供教育與資訊用途；風味分數、成本與庫存均為虛構示意，不代表任何品牌、酒廠或產品，亦不構成生產、投資或飲用建議。實際調和須遵循所在地法規與專業品評。</p>
+<p><strong>未滿十八歲禁止飲酒。酒後不開車，安全有保障。</strong></p>
+</footer>
+<script>
+"use strict";
+/* ---------- core math: two-phase revised simplex ---------- */
+function invert(M){
+  var n=M.length, A=M.map(function(r,i){return r.slice().concat(M.map(function(_,j){return i===j?1:0;}));});
+  for(var col=0,row=0;col<n&&row<n;col++,row++){
+    var piv=row; for(var i=row+1;i<n;i++) if(Math.abs(A[i][col])>Math.abs(A[piv][col])) piv=i;
+    if(Math.abs(A[piv][col])<1e-12) return null;
+    var t=A[row];A[row]=A[piv];A[piv]=t;
+    var d=A[row][col]; for(var j=0;j<2*n;j++) A[row][j]/=d;
+    for(var i2=0;i2<n;i2++){ if(i2!==row&&A[i2][col]!==0){ var f=A[i2][col]; for(var j2=0;j2<2*n;j2++) A[i2][j2]-=f*A[row][j2]; } }
+  }
+  return A.map(function(r){return r.slice(n);});
+}
+function simplexStandard(c,A,b,basis){
+  /* min c x, Ax=b, x>=0 ; basis feasible. Returns {status,x,objective,basis,iterations} */
+  var m=A.length,n=c.length,eps=1e-9,iter=0;
+  if(m===0){ for(var j=0;j<n;j++) if(c[j]<-eps) return {status:"unbounded"}; return {status:"optimal",x:c.map(function(){return 0;}),objective:0,basis:[],iterations:0}; }
+  basis=basis.slice();
+  while(iter++<10000){
+    var B=A.map(function(row){return basis.map(function(bj){return row[bj];});});
+    var invB=invert(B); if(!invB) return {status:"singular"};
+    var xB=invB.map(function(row){return row.reduce(function(s,v,i){return s+v*b[i];},0);});
+    var cB=basis.map(function(bj){return c[bj];});
+    var y=[]; for(var i=0;i<m;i++){ var s=0; for(var k=0;k<m;k++) s+=cB[k]*invB[k][i]; y.push(s); }
+    var inBasis={}; basis.forEach(function(bj){inBasis[bj]=1;});
+    var entering=-1;
+    for(var j2=0;j2<n;j2++){ if(inBasis[j2]) continue;
+      var rc=c[j2]; for(var i3=0;i3<m;i3++) rc-=y[i3]*A[i3][j2];
+      if(rc<-1e-9){ entering=j2; break; } /* Bland: smallest index */
+    }
+    if(entering<0){
+      var x=new Array(n).fill(0); basis.forEach(function(bj,i4){x[bj]=Math.max(0,xB[i4]);});
+      return {status:"optimal",x:x,objective:x.reduce(function(s,v,i5){return s+v*c[i5];},0),basis:basis,iterations:iter};
+    }
+    var dir=invB.map(function(row){return row.reduce(function(s,v,i6){return s+v*A[i6][entering];},0);});
+    var leave=-1,best=Infinity;
+    for(var i7=0;i7<m;i7++){ if(dir[i7]>eps){ var ratio=Math.max(0,xB[i7])/dir[i7];
+      if(ratio<best-1e-12||(Math.abs(ratio-best)<=1e-12&&basis[i7]<basis[leave])){best=ratio;leave=i7;} } }
+    if(leave<0) return {status:"unbounded",iterations:iter};
+    basis[leave]=entering;
+  }
+  return {status:"iteration-limit"};
+}
+function solveLP(prob){
+  /* min c x s.t. Aeq x=beq, Ale x<=ble, Age x>=bge, x>=0 */
+  var c=prob.c.slice(),n=c.length,rows=[],rhs=[];
+  function addRow(a,b,sense){
+    a=a.slice();
+    if(b<0){ b=-b; a=a.map(function(v){return -v;}); sense=(sense==="le"?"ge":sense==="ge"?"le":"eq"); }
+    rows.push({a:a,sense:sense}); rhs.push(b);
+  }
+  (prob.Aeq||[]).forEach(function(a,i){addRow(a,prob.beq[i],"eq");});
+  (prob.Ale||[]).forEach(function(a,i){addRow(a,prob.ble[i],"le");});
+  (prob.Age||[]).forEach(function(a,i){addRow(a,prob.bge[i],"ge");});
+  var m=rows.length, slackIdx=[],N=n;
+  rows.forEach(function(r){ if(r.sense!=="eq"){ slackIdx.push(N++); } else slackIdx.push(-1); });
+  var A=rows.map(function(r,i){ var row=new Array(N).fill(0);
+    r.a.forEach(function(v,j){row[j]=v;});
+    if(slackIdx[i]>=0) row[slackIdx[i]]=(r.sense==="le"?1:-1);
+    return row; });
+  var cFull=c.concat(new Array(N-n).fill(0));
+  /* phase 1 with artificials */
+  var A1=A.map(function(row,i){ return row.concat(rows.map(function(_,j){return i===j?1:0;})); });
+  var c1=new Array(N).fill(0).concat(new Array(m).fill(1));
+  var basis1=rows.map(function(_,i){return N+i;});
+  var p1=simplexStandard(c1,A1,rhs,basis1);
+  if(p1.status!=="optimal") return {status:p1.status};
+  if(p1.objective>1e-6) return {status:"infeasible",phase1Objective:p1.objective};
+  /* drive artificials out of basis / drop redundant rows */
+  var basis=p1.basis.slice(), keepRows=[];
+  var B=A1.map(function(row){return basis.map(function(bj){return row[bj];});});
+  var invB=invert(B);
+  for(var i=0;i<m;i++){
+    if(basis[i]>=N){
+      var replaced=false;
+      if(invB){ for(var j=0;j<N;j++){ if(basis.indexOf(j)>=0) continue;
+        var coef=0; for(var k=0;k<m;k++) coef+=invB[i][k]*A[k][j];
+        if(Math.abs(coef)>1e-8){ basis[i]=j; replaced=true; break; } } }
+      if(!replaced) continue; /* redundant row */
+    }
+    keepRows.push(i);
+  }
+  var A2=keepRows.map(function(i){return A[i];}), b2=keepRows.map(function(i){return rhs[i];});
+  var basis2=keepRows.map(function(i){return basis[i];});
+  var p2=simplexStandard(cFull,A2,b2,basis2);
+  if(p2.status!=="optimal") return {status:p2.status,iterations:p2.iterations};
+  var x=p2.x.slice(0,n).map(function(v){return Math.abs(v)<1e-9?0:v;});
+  return {status:"optimal",x:x,objective:x.reduce(function(s,v,i){return s+v*c[i];},0),iterations:(p1.iterations||0)+(p2.iterations||0)};
+}
+/* ---------- blending model (示意) ---------- */
+var FLAVOURS=["泥煤煙燻","果香","香草","橡木","花香","辛香料"];
+var COMPONENTS=[
+ {name:"艾雷泥煤原酒",profile:[9,3,2,5,1,4],cost:1800,inventory:400},
+ {name:"斯佩賽果香原酒",profile:[1,9,6,4,5,2],cost:1200,inventory:600},
+ {name:"高地香草橡木原酒",profile:[2,5,9,8,3,5],cost:1400,inventory:500},
+ {name:"低地花香原酒",profile:[0,6,3,2,9,1],cost:900,inventory:600},
+ {name:"雪莉桶辛香原酒",profile:[2,7,5,7,2,9],cost:2000,inventory:350},
+ {name:"輕盈穀物原酒",profile:[0,4,4,3,4,1],cost:500,inventory:1000}
+];
+function flavourOf(alloc,comps){
+  comps=comps||COMPONENTS; var V=alloc.reduce(function(s,v){return s+v;},0);
+  if(V<=0) return FLAVOURS.map(function(){return 0;});
+  return FLAVOURS.map(function(_,k){ return alloc.reduce(function(s,v,i){return s+v*comps[i].profile[k];},0)/V; });
+}
+function costOf(alloc,comps){ comps=comps||COMPONENTS; return alloc.reduce(function(s,v,i){return s+v*comps[i].cost;},0); }
+function blendLP(opts){
+  var comps=opts.components||COMPONENTS,target=opts.target,V=opts.volume,tol=opts.tolerance,budget=opts.budget;
+  var Ale=[],ble=[];
+  FLAVOURS.forEach(function(_,k){
+    Ale.push(comps.map(function(c){return c.profile[k];})); ble.push((target[k]+tol)*V);
+    Ale.push(comps.map(function(c){return -c.profile[k];})); ble.push(-(target[k]-tol)*V);
+  });
+  comps.forEach(function(c,i){ var r=comps.map(function(){return 0;}); r[i]=1; Ale.push(r); ble.push(c.inventory); });
+  if(isFinite(budget)){ Ale.push(comps.map(function(c){return c.cost;})); ble.push(budget); }
+  var res=solveLP({c:comps.map(function(c){return c.cost;}),Aeq:[comps.map(function(){return 1;})],beq:[V],Ale:Ale,ble:ble});
+  if(res.status!=="optimal") return {status:res.status,allocation:null};
+  return {status:"optimal",allocation:res.x,flavour:flavourOf(res.x,comps),cost:costOf(res.x,comps),iterations:res.iterations};
+}
+function projectCappedSimplex(v,total,caps){
+  var lo=-1e7,hi=1e7;
+  function sumAt(tau){ return v.reduce(function(s,val,i){return s+Math.min(caps[i],Math.max(0,val-tau));},0); }
+  for(var it=0;it<200;it++){ var mid=(lo+hi)/2; if(sumAt(mid)>total) lo=mid; else hi=mid; }
+  var tau=(lo+hi)/2;
+  return v.map(function(val,i){return Math.min(caps[i],Math.max(0,val-tau));});
+}
+function blendLeastSquares(opts){
+  var comps=opts.components||COMPONENTS,target=opts.target,V=opts.volume,lambda=opts.lambda==null?0.25:opts.lambda;
+  var caps=comps.map(function(c){return Math.min(1,c.inventory/V);});
+  var f=projectCappedSimplex(comps.map(function(){return 1/comps.length;}),1,caps);
+  function objective(f){ var fl=FLAVOURS.map(function(_,k){return f.reduce(function(s,v,i){return s+v*comps[i].profile[k];},0);});
+    return fl.reduce(function(s,v,k){return s+(v-target[k])*(v-target[k]);},0)+lambda*f.reduce(function(s,v,i){return s+v*comps[i].cost;},0)/1000; }
+  var L=0; comps.forEach(function(c){c.profile.forEach(function(p){L+=p*p;});}); L=2*L+1;
+  for(var it=0;it<4000;it++){
+    var fl=FLAVOURS.map(function(_,k){return f.reduce(function(s,v,i){return s+v*comps[i].profile[k];},0);});
+    var grad=comps.map(function(c,i){ var g=lambda*c.cost/1000;
+      FLAVOURS.forEach(function(_,k){g+=2*c.profile[k]*(fl[k]-target[k]);}); return g; });
+    var next=projectCappedSimplex(f.map(function(v,i){return v-grad[i]/L;}),1,caps);
+    var diff=Math.max.apply(null,next.map(function(v,i){return Math.abs(v-f[i]);}));
+    f=next; if(diff<1e-12) break;
+  }
+  var alloc=f.map(function(v){return v*V;});
+  return {status:"optimal",allocation:alloc,fractions:f,flavour:flavourOf(alloc,comps),cost:costOf(alloc,comps),objective:objective(f),iterations:it};
+}
+function rmse(flavour,target){ return Math.sqrt(flavour.reduce(function(s,v,k){return s+(v-target[k])*(v-target[k]);},0)/flavour.length); }
+
+/* ---------- UI ---------- */
+var state={mode:"lp",target:[3,6,5,5,4,3.5],components:JSON.parse(JSON.stringify(COMPONENTS)),result:null};
+var $=function(id){return document.getElementById(id);};
+function fmt(n,d){return Number(n).toLocaleString("zh-Hant",{maximumFractionDigits:d==null?0:d,minimumFractionDigits:d||0});}
+function buildControls(){
+  $("targets").innerHTML=FLAVOURS.map(function(f,k){
+    return '<label for="t'+k+'">'+f+'<output id="tOut'+k+'"></output></label><input id="t'+k+'" type="range" min="0" max="10" step="0.1" value="'+state.target[k]+'">';
+  }).join("");
+  FLAVOURS.forEach(function(_,k){ $("t"+k).addEventListener("input",function(e){state.target[k]=+e.target.value;run();}); });
+  $("inventory").innerHTML='<table><thead><tr><th>原酒</th><th>成本 元/L</th><th>庫存 L</th></tr></thead><tbody>'+
+    state.components.map(function(c,i){return '<tr><td>'+c.name+'</td><td><input type="number" min="0" step="50" value="'+c.cost+'" data-cost="'+i+'" aria-label="成本"></td><td><input type="number" min="0" step="10" value="'+c.inventory+'" data-inv="'+i+'" aria-label="庫存"></td></tr>';}).join("")+"</tbody></table>";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-cost]"),function(el){el.addEventListener("input",function(){state.components[+el.dataset.cost].cost=Math.max(0,+el.value||0);run();});});
+  Array.prototype.forEach.call(document.querySelectorAll("[data-inv]"),function(el){el.addEventListener("input",function(){state.components[+el.dataset.inv].inventory=Math.max(0,+el.value||0);run();});});
+  ["volume","tol","budget","penalty"].forEach(function(id){$(id).addEventListener("input",run);});
+  $("modeLP").addEventListener("click",function(){state.mode="lp";run();});
+  $("modeLS").addEventListener("click",function(){state.mode="ls";run();});
+  var presets={peat:[7.5,4,3,5.5,1.5,4],fruit:[1,8,5.5,6,3,7],light:[0.5,6,3.5,2.5,7.5,1.5],balanced:[3,6,5,5,4,3.5]};
+  Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"),function(btn){
+    btn.addEventListener("click",function(){ state.target=presets[btn.dataset.preset].slice();
+      FLAVOURS.forEach(function(_,k){$("t"+k).value=state.target[k];}); run(); });
+  });
+}
+function drawRadar(target,achieved){
+  var cv=$("radar"),ctx=null; try{ctx=cv&&cv.getContext&&cv.getContext("2d");}catch(e){ctx=null;}
+  if(!ctx) return;
+  var W=cv.width,H=cv.height,cx=W/2,cy=H/2+8,R=Math.min(W,H)/2-52;
+  ctx.clearRect(0,0,W,H);ctx.font="15px system-ui";ctx.textAlign="center";
+  function pt(k,v){var a=-Math.PI/2+k*Math.PI/3;return[cx+Math.cos(a)*R*v/10,cy+Math.sin(a)*R*v/10];}
+  for(var ring=2;ring<=10;ring+=2){ctx.beginPath();for(var k=0;k<6;k++){var p=pt(k,ring);k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}ctx.closePath();ctx.strokeStyle="#57401f";ctx.stroke();}
+  FLAVOURS.forEach(function(f,k){var p=pt(k,11.4);ctx.fillStyle="#f7ead2";ctx.fillText(f,p[0],p[1]+5);});
+  function poly(vals,stroke,fill){ctx.beginPath();vals.forEach(function(v,k){var p=pt(k,v);k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);});ctx.closePath();ctx.strokeStyle=stroke;ctx.lineWidth=2.5;ctx.stroke();if(fill){ctx.fillStyle=fill;ctx.fill();}ctx.lineWidth=1;}
+  poly(target,"#cbb58d",null);
+  if(achieved) poly(achieved,"#f0a832","rgba(240,168,50,.28)");
+  ctx.fillStyle="#cbb58d";ctx.fillText("— 目標",cx-70,22);ctx.fillStyle="#f0a832";ctx.fillText("— 達成",cx+40,22);
+}
+function run(){
+  var V=+$("volume").value,tol=+$("tol").value,budget=+$("budget").value,lambda=+$("penalty").value;
+  $("volumeOut").textContent=fmt(V)+" L";$("tolOut").textContent=tol.toFixed(1);
+  $("budgetOut").textContent=fmt(budget)+" 元";$("penaltyOut").textContent=lambda.toFixed(2);
+  FLAVOURS.forEach(function(_,k){$("tOut"+k).textContent=state.target[k].toFixed(1);});
+  $("modeLP").classList.toggle("on",state.mode==="lp");$("modeLS").classList.toggle("on",state.mode==="ls");
+  var res=state.mode==="lp"
+    ? blendLP({components:state.components,target:state.target,volume:V,tolerance:tol,budget:budget})
+    : blendLeastSquares({components:state.components,target:state.target,volume:V,lambda:lambda});
+  state.result=res;
+  var st=$("status");
+  if(res.status!=="optimal"){
+    st.textContent="✗ 無可行解（"+res.status+"）";st.className="err";
+    $("stats").innerHTML="";$("rows").innerHTML="";
+    $("note").textContent="提示：放寬風味容忍帶、提高預算或增加庫存後再試；或切換最小平方法取得最接近的配方。";
+    drawRadar(state.target,null);return;
+  }
+  st.textContent="✓ 已求得最佳解";st.className="ok";
+  var total=res.allocation.reduce(function(s,v){return s+v;},0);
+  $("stats").innerHTML=
+    '<div class="stat"><b>'+fmt(total)+' L</b><span>總量</span></div>'+
+    '<div class="stat"><b>'+fmt(res.cost)+' 元</b><span>總成本</span></div>'+
+    '<div class="stat"><b>'+fmt(res.cost/total)+' 元/L</b><span>平均成本</span></div>'+
+    '<div class="stat"><b>'+rmse(res.flavour,state.target).toFixed(3)+'</b><span>風味 RMSE</span></div>'+
+    '<div class="stat"><b>'+(res.iterations||0)+'</b><span>求解迭代</span></div>';
+  $("rows").innerHTML=res.allocation.map(function(v,i){
+    var pct=total?v/total*100:0;
+    return '<tr><td>'+state.components[i].name+'</td><td>'+fmt(v,1)+'</td><td>'+pct.toFixed(1)+'%</td><td><div class="bar"><i style="width:'+pct+'%"></i></div></td><td>'+fmt(v*state.components[i].cost)+'</td></tr>';
+  }).join("");
+  $("note").textContent="達成風味："+FLAVOURS.map(function(f,k){return f+" "+res.flavour[k].toFixed(2)+"（目標 "+state.target[k].toFixed(1)+"）";}).join("、")+"。示意模型，數字僅供教學。";
+  drawRadar(state.target,res.flavour);
+}
+buildControls();run();
+window.__app={solveLP:solveLP,blendLP:blendLP,blendLeastSquares:blendLeastSquares,projectCappedSimplex:projectCappedSimplex,
+  flavourOf:flavourOf,costOf:costOf,rmse:rmse,COMPONENTS:COMPONENTS,FLAVOURS:FLAVOURS,state:state,run:run};
+</script>
+</body>
+</html>
